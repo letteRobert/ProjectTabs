@@ -1,0 +1,13 @@
+/dist/
+/archive/
+/ProjectTabs-Preview/
+/.hallmark/
+/docs/local/
+*.exe
+*.zip
+*.pdb
+*.user
+*.suo
+.vs/
+bin/
+obj/
