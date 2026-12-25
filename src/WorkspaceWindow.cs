@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,7 +10,7 @@ namespace ProjectTabs
     internal sealed partial class MainWindow
     {
         internal string CurrentWorkspaceId { get; private set; }
-        internal int SelectedTab { get { return tabs.IndexOf(current); } }
+        internal int SelectedTab { get { return tabs.IndexOf(singleTab); } }
         internal int MissingCount { get { return tabs.Count(t => t.Missing); } }
         private readonly DispatcherTimer snapshotTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
@@ -25,6 +25,8 @@ namespace ProjectTabs
                 lastSnapshot = project == null ? null : project.Tabs.ToArray();
                 lastSelection = project == null ? -1 : project.SelectedIndex;
             }
+            if (project == null || CurrentWorkspaceId != project.Id)
+                layout = project == null || project.Layout == null ? new PaneLayout() : project.Layout.Copy();
             CurrentWorkspaceId = project == null ? null : project.Id;
             if (rail != null)
             {
@@ -34,7 +36,7 @@ namespace ProjectTabs
             Find<Button>("SaveProjectButton").Content = project == null ? "存为项目" : "更新快照";
             View.Title = (project == null ? "" : project.Name + " · ") + "文件夹管理器";
 #if PROJECT_PREVIEW
-            View.Title += "   4.0.5 预览";
+            View.Title += "   4.1.0 预览";
 #endif
         }
 
@@ -144,12 +146,14 @@ namespace ProjectTabs
             if (target == null) throw new InvalidOperationException("项目已删除。");
             var next = target.Tabs.Select(path => new FolderTab(path) { Missing = !System.IO.Directory.Exists(path) }).ToList();
             if (next.Count == 0) next.Add(new FolderTab(target.Roots.FirstOrDefault() ?? DefaultFolder()));
+            LeaveSplit();
             tabs.Clear();
             tabs.AddRange(next);
             showProjectHistory = false;
             railSearch.Clear();
             BindProject(target);
             Select(tabs[Math.Max(0, Math.Min(target.SelectedIndex, tabs.Count - 1))]);
+            if (layout.Split) EnterSplit();
         }
 
         internal static MainWindow OpenWorkspace(string id, bool separate = false)

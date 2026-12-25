@@ -9,6 +9,29 @@ namespace ProjectTabs
 {
     public enum ProjectState { Active, Archived }
 
+    public sealed class PaneLayout
+    {
+        public bool Split { get; set; }
+        public List<string> Order { get; set; }
+        public List<string> Hidden { get; set; }
+        public List<double> Widths { get; set; }
+        public List<double> Heights { get; set; }
+
+        public PaneLayout()
+        {
+            Order = new List<string>();
+            Hidden = new List<string>();
+            Widths = new List<double>();
+            Heights = new List<double>();
+        }
+
+        internal PaneLayout Copy()
+        {
+            return new PaneLayout { Split = Split, Order = Order.ToList(),
+                Hidden = Hidden.ToList(), Widths = Widths.ToList(), Heights = Heights.ToList() };
+        }
+    }
+
     public sealed class Workspace
     {
         public string Id { get; set; }
@@ -21,6 +44,7 @@ namespace ProjectTabs
         }
         public DateTime LastUsedUtc { get; set; }
         public int SelectedIndex { get; set; }
+        public PaneLayout Layout { get; set; }
         public List<string> Roots { get; set; }
         public List<string> Tabs { get; set; }
         // 仅用于导入 v1。数组可区分缺失字段与空列表。
@@ -166,12 +190,26 @@ namespace ProjectTabs
             }
         }
 
+        internal void SaveLayout(string id, PaneLayout layout)
+        {
+            lock (gate)
+            {
+                RequireLocked(id).Layout = layout.Copy();
+                SaveLocked();
+            }
+        }
+
         internal void ChangeRoots(string id, IEnumerable<string> additions, string remove = null)
         {
             lock (gate)
             {
                 var roots = RequireLocked(id).Roots;
-                if (remove != null) roots.Remove(remove);
+                if (remove != null)
+                {
+                    roots.Remove(remove);
+                    var layout = RequireLocked(id).Layout;
+                    if (layout != null) { layout.Order.Remove(remove); layout.Hidden.Remove(remove); }
+                }
                 foreach (var folder in Clean(additions))
                     if (!roots.Any(p => string.Equals(p.TrimEnd(Path.DirectorySeparatorChar),
                         folder.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))) roots.Add(folder);
@@ -213,6 +251,7 @@ namespace ProjectTabs
                 ValidateOrder(project.Roots, order);
                 if (project.Roots.SequenceEqual(order)) return;
                 project.Roots = order.ToList();
+                if (project.Layout != null) project.Layout.Order.Clear();
                 SaveLocked();
             }
         }
@@ -307,6 +346,7 @@ namespace ProjectTabs
         {
             return new Workspace
             {
+                Layout = source.Layout == null ? null : source.Layout.Copy(),
                 Id = source.Id,
                 Name = source.Name,
                 Archived = source.Archived,

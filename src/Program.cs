@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -12,7 +12,7 @@ using System.Xml.Serialization;
 using VB = Microsoft.VisualBasic.FileIO;
 
 #if PROJECT_PREVIEW
-[assembly: System.Reflection.AssemblyVersion("4.0.5.0")]
+[assembly: System.Reflection.AssemblyVersion("4.1.0.0")]
 #else
 [assembly: System.Reflection.AssemblyVersion("3.5.0.0")]
 #endif
@@ -133,6 +133,7 @@ namespace ProjectTabs
             if (Directory.Exists(testRoot) || File.Exists(testRoot)) return 2;
             Directory.CreateDirectory(testRoot);
             var log = Path.Combine(testRoot, "results.txt");
+            AppDomain.CurrentDomain.UnhandledException += (sender, ev) => File.WriteAllText(log, ev.ExceptionObject.ToString());
             try
             {
                 var application = new Application();
@@ -147,6 +148,75 @@ namespace ProjectTabs
                 Session = store;
                 var xml = Path.Combine(testRoot, "state", "workspaces.xml");
                 Projects = new WorkspacesStore(xml);
+                var splitProject = Projects.Create("分窗测试", folders, 0);
+                var splitWindow = new MainWindow(store, splitProject);
+                splitWindow.View.Show();
+                PumpUntil(() => splitWindow.View.IsLoaded && !splitWindow.IsLoading);
+                var canvas = (System.Windows.Controls.Canvas)splitWindow.View.FindName("SplitCanvas");
+                Action<string> clickMode = name => ((System.Windows.Controls.Button)splitWindow.View.FindName(name))
+                    .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                var tabStrip = (FrameworkElement)splitWindow.View.FindName("TabScroll");
+                var plus = (FrameworkElement)splitWindow.View.FindName("NewTabButton");
+                clickMode("SplitMode");
+                Check(!tabStrip.IsVisible && !plus.IsVisible, "Hide tabs in split mode");
+                PumpUntil(() => canvas.Children.OfType<System.Windows.Controls.Border>().Count() == 4 && !splitWindow.IsLoading);
+                Check(splitWindow.CurrentRowCount == 2, "Split folder listing");
+                splitWindow.View.UpdateLayout();
+                Check(canvas.Children.OfType<System.Windows.Controls.Border>().All(frame => frame.ActualWidth > 100 && frame.ActualHeight > 100), "Split pane dimensions");
+                splitWindow.TestPaneActions(folders);
+                var stored = new WorkspacesStore(xml).Find(splitProject.Id);
+                Check(stored.Layout.Split && stored.Layout.Order[0] == folders[1] &&
+                    stored.Layout.Hidden.Single() == folders[3] && stored.Layout.Widths[0] > 0.5, "Persist split layout");
+                var reopened = new MainWindow(store, stored);
+                reopened.View.Show();
+                var restoredCanvas = (System.Windows.Controls.Canvas)reopened.View.FindName("SplitCanvas");
+                PumpUntil(() => reopened.View.IsLoaded && !reopened.IsLoading &&
+                    restoredCanvas.Children.OfType<System.Windows.Controls.Border>().Count() == 3);
+                reopened.View.UpdateLayout();
+                Check(((FrameworkElement)restoredCanvas.Children[0]).Width > ((FrameworkElement)restoredCanvas.Children[1]).Width,
+                    "Restored width ratio");
+                reopened.View.Close();
+                var splitButton = (System.Windows.Controls.Button)splitWindow.View.FindName("SplitMode");
+                ((System.Windows.Controls.MenuItem)splitButton.ContextMenu.Items[0]).RaiseEvent(
+                    new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+                PumpUntil(() => !splitWindow.IsLoading && splitWindow.CurrentRowCount == 2);
+                clickMode("UpButton");
+                PumpUntil(() => !splitWindow.IsLoading && splitWindow.CurrentPath == testRoot);
+                Projects.ChangeRoots(splitProject.Id, new[] { pastedFolder });
+                splitWindow.SwitchProject(splitProject.Id);
+                Check(canvas.Children.OfType<System.Windows.Controls.Border>().Count() == 5 && splitWindow.CurrentPath == testRoot, "Add root preserves navigation");
+                Projects.ChangeRoots(splitProject.Id, new string[0], pastedFolder);
+                splitWindow.SwitchProject(splitProject.Id);
+                Check(canvas.Children.OfType<System.Windows.Controls.Border>().Count() == 4, "Remove pane");
+                Action closeFirst = () => {
+                    var frame = (System.Windows.Controls.Border)canvas.Children[0];
+                    var body = (System.Windows.Controls.DockPanel)frame.Child;
+                    var bar = (System.Windows.Controls.DockPanel)body.Children[0];
+                    var close = bar.Children.OfType<System.Windows.Controls.Button>().Single(b => (string)b.Content == "×");
+                    close.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                };
+                closeFirst();
+                splitWindow.SwitchProject(splitProject.Id);
+                Check(canvas.Children.OfType<System.Windows.Controls.Border>().Count() == 3 && Projects.Find(splitProject.Id).Roots.SequenceEqual(folders),
+                    "Close pane without unlinking, keep closed on rail refresh");
+                var railNodes = (System.Windows.Controls.StackPanel)splitWindow.View.FindName("RailItems");
+                var projectNode = railNodes.Children.OfType<System.Windows.Controls.StackPanel>().Single(n => (string)n.Tag == splitProject.Id);
+                var links = (System.Windows.Controls.StackPanel)projectNode.Children[1];
+                links.Children.OfType<System.Windows.Controls.Button>().Single(b => (string)b.Tag == folders[0])
+                    .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                PumpUntil(() => canvas.Children.OfType<System.Windows.Controls.Border>().Count() == 4 && !splitWindow.IsLoading);
+                Check(splitWindow.CurrentPath == folders[0] && splitWindow.CurrentRowCount == 2, "Reopen from project");
+                for (int i = 0; i < 4; i++) closeFirst();
+                Check(tabStrip.IsVisible && canvas.Children.OfType<System.Windows.Controls.Border>().Count() == 0, "Last close returns to single");
+                clickMode("SplitMode");
+                Check(canvas.Children.OfType<System.Windows.Controls.Border>().Count() == 4, "Reset closed panes when reentering split mode");
+                clickMode("SingleMode");
+                Check(tabStrip.IsVisible && plus.IsVisible, "Restore single mode tabs");
+                PumpUntil(() => !splitWindow.IsLoading && splitWindow.CurrentPath == folders[0]);
+                Check(canvas.Children.OfType<System.Windows.Controls.Border>().Count() == 0 && splitWindow.TabCount == 4, "Restore single mode");
+                splitWindow.View.Close();
+                Projects.Delete(splitProject.Id);
+                File.WriteAllText(Path.Combine(testRoot, "split-test.txt"), "PASS: resize, maximize, swap, copy, conflict, move, close, restore and reset");
                 var window = new MainWindow(store);
                 window.View.Show();
                 window.OpenTestFolders(folders);
@@ -154,6 +224,15 @@ namespace ProjectTabs
                 window.SelectTestTab(0);
                 PumpUntil(() => window.CurrentRowCount == 2 && !window.IsLoading);
                 Check(window.NativeActive, "Native ExplorerBrowser file view");
+                var addressBar = (System.Windows.Controls.Border)window.View.FindName("AddressBar");
+                var editor = (System.Windows.Controls.TextBox)window.View.FindName("Address");
+                addressBar.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+                    System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left)
+                    { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+                Check(editor.IsVisible && editor.SelectedText == window.CurrentPath, "Address click selects full path");
+                editor.Text = "discard";
+                addressBar.Focus();
+                Check(!editor.IsVisible && editor.Text == window.CurrentPath, "Address blur cancels edits");
                 var computer = (System.Windows.Controls.Expander)window.View.FindName("Computer");
                 Check(!computer.IsExpanded, "Computer collapsed");
                 computer.IsExpanded = true;
@@ -175,7 +254,7 @@ namespace ProjectTabs
                     var pages = layout.Children.OfType<System.Windows.Controls.TabControl>().Single();
                     var page = (System.Windows.Controls.TabItem)pages.Items[0];
                     var panel = (System.Windows.Controls.StackPanel)((System.Windows.Controls.ScrollViewer)page.Content).Content;
-                    panel.Children.OfType<System.Windows.Controls.CheckBox>().Single(b => (string)b.Content == "显示书签栏").IsChecked = false;
+                    panel.Children.OfType<System.Windows.Controls.CheckBox>().Single(b => (string)b.Content == "显示文件操作工具栏").IsChecked = false;
                     var footer = layout.Children.OfType<System.Windows.Controls.StackPanel>().Single();
                     footer.Children.OfType<System.Windows.Controls.Button>().First().RaiseEvent(
                         new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
@@ -183,7 +262,7 @@ namespace ProjectTabs
                 bool originalDefault = FolderAssociation.Enabled;
                 window.OpenSettings();
                 Check(FolderAssociation.Enabled == originalDefault, "Preserve folder defaults");
-                Check(!store.Load().Preferences.ShowBookmarks, "Save bookmark bar preference");
+                Check(!store.Load().Preferences.ShowToolbar, "Save toolbar preference");
                 string delivered = null;
                 var suffix = Guid.NewGuid().ToString("N");
                 using (var receiver = new FolderReceiver(value => delivered = value, suffix))
@@ -196,15 +275,13 @@ namespace ProjectTabs
                 PumpUntil(() => window.CurrentPath == folders[1] && !window.IsLoading);
                 window.OpenExternalFolder(folders[0]);
                 PumpUntil(() => window.CurrentPath == folders[0] && !window.IsLoading);
-                window.AddTestBookmark();
                 window.View.Close();
 
                 var restored = new MainWindow(store);
                 restored.View.Show();
                 PumpUntil(() => !restored.IsLoading);
-                Check(!((FrameworkElement)restored.View.FindName("BookmarkBar")).IsVisible, "Restore bookmark bar preference");
+                Check(restored.View.FindName("BookmarkBar") == null && restored.View.FindName("BookmarkButton") == null, "No bookmark controls");
                 Check(restored.TabCount == 4 && restored.CurrentPath == folders[0], "Four restored tabs and selection");
-                Check(store.Load().Bookmarks.SequenceEqual(new[] { folders[0] }), "Restored bookmark");
                 var source = Path.Combine(folders[0], "地块.txt");
                 Files.Transfer(source, folders[1], false);
                 Check(File.Exists(source) && File.Exists(Path.Combine(folders[1], "地块.txt")), "Copy file");
@@ -488,7 +565,7 @@ namespace ProjectTabs
                 File.WriteAllText(xml, "<broken");
                 Check(new WorkspacesStore(xml).All.Count == 0 && Directory.GetFiles(Path.GetDirectoryName(xml), "*.bad").Length == 1, "Corrupt backup");
                 File.WriteAllLines(log, new[] { "PASS: legacy migration, backup, separate roots and tabs, navigation, close, immediate switch, archive, project tabs, list sorting, tree, search, attach, remove, native menu and folder picker", registration, "PASS: switcher Show " + timer.ElapsedMilliseconds + " ms, selection, recent files, debounce", "PASS: workspace persistence, duplicate tabs, missing path, independent windows, search, archive, delete and corrupt XML", "PASS: WPF window and four project tabs", "PASS: directory navigation, native ExplorerBrowser Computer drive click, native folder activation and back/forward",
-                    "PASS: settings dialog, save and restore bookmark bar", "PASS: restart restoration and bookmark", "PASS: scan, save, reload and search index", "PASS: external folder handoff and tab reuse", "PASS: copy, conflict rejection, move, rename, folder copy" });
+                    "PASS: settings dialog, toolbar settings and removed bookmarks", "PASS: restart restoration", "PASS: scan, save, reload and search index", "PASS: external folder handoff and tab reuse", "PASS: copy, conflict rejection, move, rename, folder copy" });
                 application.Shutdown(0);
                 application.Run();
                 return 0;

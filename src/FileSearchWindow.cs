@@ -299,7 +299,7 @@ namespace ProjectTabs
     {
         private const int FullDiskScope = 3;
         private string current;
-        private readonly string[] tabs, bookmarks;
+        private readonly string[] tabs, projectRoots;
         private readonly Action<string> openFolder;
         private readonly ComboBox scope;
         private readonly TextBox query, location;
@@ -314,11 +314,11 @@ namespace ProjectTabs
 
         internal Window View { get; private set; }
 
-        internal FileSearchWindow(Window owner, string current, string[] tabs, string[] bookmarks, Action<string> openFolder, Action<string[], bool> clipboard, Action<string[]> delete)
+        internal FileSearchWindow(Window owner, string current, string[] tabs, string[] projectRoots, Action<string> openFolder, Action<string[], bool> clipboard, Action<string[]> delete)
         {
             this.current = current;
             this.tabs = tabs;
-            this.bookmarks = bookmarks;
+            this.projectRoots = projectRoots;
             this.openFolder = openFolder;
 
             using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("ProjectTabs.FileSearchWindow.xaml"))
@@ -443,7 +443,7 @@ namespace ProjectTabs
             switch (scope.SelectedIndex)
             {
                 case 1: return tabs.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-                case 2: return bookmarks.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+                case 2: return projectRoots.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
                 case FullDiskScope:
                     return DriveInfo.GetDrives()
                         .Where(drive => (drive.DriveType == DriveType.Fixed || drive.DriveType == DriveType.Removable) && drive.IsReady)

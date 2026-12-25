@@ -39,7 +39,6 @@ namespace ProjectTabs
         private ManagerPreferences preferences;
         private void ApplyLayout()
         {
-            SetBar("BookmarkBar", preferences.ShowBookmarks, 37);
             SetBar("CommandBar", preferences.ShowToolbar, 45);
             Find<Button>("NewTabButton").ToolTip = "新建标签（" + preferences.Shortcuts[2] + "）";
         }
@@ -82,8 +81,8 @@ namespace ProjectTabs
                             break;
                         case 1: View.Close(); break;
                         case 2: AddTab(current.Path); break;
-                        case 3: CloseTab(current); break;
-                        default: Select(tabs[(tabs.IndexOf(current) + tabs.Count + (index == 4 ? -1 : 1)) % tabs.Count]); break;
+                        case 3: CloseTab(singleTab); break;
+                        default: Select(tabs[(tabs.IndexOf(singleTab) + tabs.Count + (index == 4 ? -1 : 1)) % tabs.Count]); break;
                     }
                 });
             }));
@@ -173,10 +172,8 @@ namespace ProjectTabs
             bool hadStartup=File.Exists(startupPath), hadDesktop=File.Exists(desktopPath);
             var startup=Option(normal,"登录 Windows 时启动",hadStartup);
             var desktop=Option(normal,"在桌面创建快捷方式",hadDesktop);
-            Heading(normal,"布局和书签");
-            var bookmarksBar=Option(normal,"显示书签栏",preferences.ShowBookmarks);
+            Heading(normal,"布局");
             var toolbar=Option(normal,"显示文件操作工具栏",preferences.ShowToolbar);
-            var bookmarkTab=Option(normal,"点击书签时在新标签页打开",preferences.BookmarkNewTab);
             var gestures=Page(tabsControl,"操作");
             Heading(gestures,"鼠标");
             var closeTab=Option(gestures,"双击标签关闭该标签",preferences.DoubleClose);
@@ -233,9 +230,7 @@ namespace ProjectTabs
                         wasDefault = defaultFolders.IsChecked.Value;
                     }
                     preferences.RestoreTabs=restore.IsChecked.Value;
-                    preferences.ShowBookmarks=bookmarksBar.IsChecked.Value;
                     preferences.ShowToolbar=toolbar.IsChecked.Value;
-                    preferences.BookmarkNewTab=bookmarkTab.IsChecked.Value;
                     preferences.DoubleClose=closeTab.IsChecked.Value;
                     preferences.DoubleUp=goUp.IsChecked.Value;
                     preferences.Shortcuts=keys;

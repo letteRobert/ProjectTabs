@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -101,23 +101,25 @@ namespace ProjectTabs
         private readonly List<string> bookmarks;
         private readonly StackPanel tabStrip;
         private readonly ScrollViewer tabScroll;
-        private readonly StackPanel bookmarkStrip, breadcrumbs;
+        private readonly StackPanel breadcrumbs;
         private readonly ScrollViewer addressScroll;
-        private readonly ListView files;
-        private readonly Dictionary<GridViewColumn, FileSortColumn> sortColumns;
+        private readonly ListView singleFiles;
+        private ListView files { get { return activePane == null ? singleFiles : activePane.List; } }
+        private Dictionary<GridViewColumn, FileSortColumn> sortColumns;
         private readonly ListBox quickList;
         private readonly ContextMenu placeMenu;
         private readonly ShellPane nativeFiles;
         private bool nativeFailed;
-        internal bool NativeActive { get { return !nativeFailed && nativeFiles != null && nativeFiles.Ready; } }
+        internal bool NativeActive { get { return activePane == null && !nativeFailed && nativeFiles != null && nativeFiles.Ready; } }
         private readonly TextBox address;
         private readonly TextBox search;
         private readonly TextBlock status;
         private readonly TextBlock empty;
-        private readonly Button back, forward, up, refresh, copy, cut, paste, rename, delete, newFolder, bookmark, addToBar, attachProject;
+        private readonly Button back, forward, up, refresh, copy, cut, paste, rename, delete, newFolder, attachProject;
         private Point dragStart;
         private FileRow dragFolder;
-        private FolderTab current;
+        private FolderTab singleTab;
+        private FolderTab current { get { return activePane == null ? singleTab : activePane.Tab; } }
         private FolderListing listing;
         private FileSearchWindow searchWindow;
         private string[] localClipboard;
@@ -134,7 +136,7 @@ namespace ProjectTabs
         internal string CurrentPath { get { return current.Path; } }
         internal int TabCount { get { return tabs.Count; } }
         internal int CurrentRowCount { get { return NativeActive ? nativeFiles.Count(2) : files.Items.Count; } }
-        internal bool IsLoading { get { return pending != null; } }
+        internal bool IsLoading { get { return activePane == null ? pending != null : activePane.Request != null; } }
 
         internal MainWindow(SessionStore store, Workspace project = null)
         {
@@ -146,17 +148,15 @@ namespace ProjectTabs
             tabStrip = Find<StackPanel>("TabStrip");
             tabScroll = Find<ScrollViewer>("TabScroll");
             EnableHorizontalWheel(tabScroll);
-            files = Find<ListView>("FileList");
+            singleFiles = Find<ListView>("FileList");
             var columns = ((GridView)files.View).Columns;
             sortColumns = columns.Select((column, index) => new { column, index })
                 .ToDictionary(item => item.column, item => (FileSortColumn)item.index);
             files.AddHandler(GridViewColumnHeader.ClickEvent, new RoutedEventHandler(OnFileColumnClick));
             quickList = Find<ListBox>("QuickList");
             placeMenu = WindowsAppearance.CreateContextMenu();
-            bookmarkStrip = Find<StackPanel>("BookmarkStrip");
             breadcrumbs = Find<StackPanel>("Breadcrumbs");
             addressScroll = Find<ScrollViewer>("AddressScroll");
-            EnableHorizontalWheel(Find<ScrollViewer>("BookmarkScroll"));
             EnableHorizontalWheel(addressScroll);
             address = Find<TextBox>("Address");
             search = Find<TextBox>("Search");
@@ -181,9 +181,14 @@ namespace ProjectTabs
             Button("FileSearchButton", ShowFileSearch);
             Button("SearchCurrentButton", SearchCurrentFolder);
             newFolder = Button("NewFolderButton", NewFolder);
-            bookmark = Button("BookmarkButton", AddBookmark);
-            addToBar = Button("AddToBarButton", AddBookmark);
-            Button("EditAddressButton", EditAddress);
+            var addressBar = Find<Border>("AddressBar");
+            addressBar.MouseLeftButtonDown += (s, e) =>
+            {
+                // Buttons handle their own clicks. Leave text selection alone while editing.
+                if (address.Visibility == Visibility.Visible) return;
+                e.Handled = true;
+                EditAddress();
+            };
             address.KeyDown += (s, e) =>
             {
                 if (e.Key == Key.Enter)
@@ -197,7 +202,7 @@ namespace ProjectTabs
                 {
                     e.Handled = true;
                     CloseAddressEditor();
-                    Find<Button>("EditAddressButton").Focus();
+                    addressBar.Focus();
                 }
             };
             address.LostKeyboardFocus += (s, e) => CloseAddressEditor();
@@ -212,9 +217,10 @@ namespace ProjectTabs
                 Do(SearchCurrentFolder);
             };
 
-            SetupFileMenu();
+            SetupFileMenu(files);
+            SetupSplitView();
             SetupQuickList();
-            SetupBookmarkDrop();
+            SetupFolderDrag();
             SetupComputerDrives();
             nativeFiles = new ShellPane(false, Navigate, UseFallbackFiles);
             nativeFiles.FolderContext = () => {
@@ -269,11 +275,11 @@ namespace ProjectTabs
                 tabs.Add(new FolderTab(path));
             if (tabs.Count == 0) tabs.Add(new FolderTab(DefaultFolder()));
 
-            RefreshBookmarks();
             View.PreviewKeyDown += OnShortcut;
             View.Closing += (s, e) =>
             {
                 closed = true;
+                foreach (var pane in panes) pane.Cancel();
                 if (pending != null) pending.Cancel();
                 try { Save(); }
                 catch (Exception error) { MessageBox.Show(View, error.Message, "会话保存失败"); }
@@ -281,7 +287,10 @@ namespace ProjectTabs
             View.Loaded += (s, e) =>
             {
                 if (current == null)
+                {
                     Select(tabs[Math.Max(0, Math.Min(saved.SelectedIndex, tabs.Count - 1))]);
+                    if (layout.Split) EnterSplit();
+                }
             };
         }
 
@@ -329,7 +338,7 @@ namespace ProjectTabs
             return button;
         }
 
-        private void SetupFileMenu()
+        private void SetupFileMenu(ListView target)
         {
             var menu = WindowsAppearance.CreateContextMenu();
             AddMenu(menu, "打开", OpenSelected);
@@ -342,7 +351,6 @@ namespace ProjectTabs
             AddMenu(menu, "新建文件夹", NewFolder);
             menu.Items.Add(new Separator());
             AddMenu(menu, "用 Windows 文件资源管理器查看", OpenInExplorer);
-            AddMenu(menu, "收藏此文件夹", () => AddBookmarkPaths(new[] { Selected()[0].Path }));
             var attach = AddMenu(menu, "添加到当前项目", () => AttachFolders(Selected().Select(row => row.Path).ToArray()));
             var deleteItem = AddMenu(menu, "删除", DeleteSelected);
             menu.Opened += (s, e) =>
@@ -355,13 +363,12 @@ namespace ProjectTabs
                 SetMenu(menu, 5, listing != null);
                 SetMenu(menu, 6, selection.Count == 1);
                 SetMenu(menu, 7, listing != null);
-                SetMenu(menu, 10, selection.Count == 1 && selection[0].Folder);
                 attach.Visibility = CurrentWorkspaceId != null && selection.Count > 0 && selection.All(row => row.Folder)
                     ? Visibility.Visible : Visibility.Collapsed;
                 deleteItem.IsEnabled = selection.Count > 0;
             };
-            files.ContextMenu = menu;
-            files.PreviewMouseRightButtonDown += (s, e) =>
+            target.ContextMenu = menu;
+            target.PreviewMouseRightButtonDown += (s, e) =>
             {
                 var row = Ancestor<ListViewItem>(e.OriginalSource as DependencyObject);
                 if (row == null) files.UnselectAll();
@@ -371,12 +378,13 @@ namespace ProjectTabs
                     row.IsSelected = true;
                 }
             };
-            files.MouseDoubleClick += (s, e) =>
+            target.MouseDoubleClick += (s, e) =>
             {
                 if (Ancestor<ListViewItem>(e.OriginalSource as DependencyObject) != null) Do(OpenSelected);
             };
-            files.SelectionChanged += (s, e) =>
+            target.SelectionChanged += (s, e) =>
             {
+                if (files != target) return;
                 UpdateButtons();
                 if (listing != null) ShowCount();
             };
@@ -482,34 +490,8 @@ namespace ProjectTabs
             if (!string.IsNullOrWhiteSpace(path)) places.Add(new Place(label, path));
         }
 
-        private void SetupBookmarkDrop()
+        private void SetupFolderDrag()
         {
-            var bar = Find<Border>("BookmarkBar");
-            bar.PreviewDragOver += (s, e) =>
-            {
-                e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) && (e.AllowedEffects & DragDropEffects.Copy) != 0
-                    ? DragDropEffects.Copy : DragDropEffects.None;
-                e.Handled = true;
-            };
-            bar.PreviewDrop += (s, e) =>
-            {
-                e.Handled = true;
-                e.Effects = DragDropEffects.None;
-                if ((e.AllowedEffects & DragDropEffects.Copy) == 0) return;
-                var paths = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (paths == null) return;
-                Do(() =>
-                {
-                    var folders = paths.Where(Directory.Exists).ToArray();
-                    if (folders.Length == 0)
-                    {
-                        status.Text = "快捷栏只接受文件夹。";
-                        return;
-                    }
-                    AddBookmarkPaths(folders);
-                    e.Effects = DragDropEffects.Copy;
-                });
-            };
             files.PreviewMouseLeftButtonDown += (s, e) =>
             {
                 var item = Ancestor<ListViewItem>(e.OriginalSource as DependencyObject);
@@ -601,7 +583,6 @@ namespace ProjectTabs
                 AddMenu(placeMenu, "删除文件夹…", () => DeletePaths(new[] { place.Path }, true));
             }
             AddMenu(placeMenu, "复制路径", () => Clipboard.SetText(place.Path));
-            AddMenu(placeMenu, "添加到书签", () => AddBookmarkPaths(new[] { place.Path }));
             placeMenu.PlacementTarget = item;
             placeMenu.Placement = keyboard ? System.Windows.Controls.Primitives.PlacementMode.Bottom :
                 System.Windows.Controls.Primitives.PlacementMode.MousePoint;
@@ -663,14 +644,16 @@ namespace ProjectTabs
             if (tabs.Count == 1) return;
             int index = tabs.IndexOf(tab);
             tabs.Remove(tab);
-            if (current == tab) Select(tabs[Math.Min(index, tabs.Count - 1)]);
+            if (singleTab == tab) Select(tabs[Math.Min(index, tabs.Count - 1)]);
             else RenderTabs();
             Save();
         }
 
         private void Select(FolderTab tab)
         {
-            current = tab;
+            if (activePane != null && CurrentWorkspaceId != null) SavePaneLayout(false);
+            LeaveSplit();
+            singleTab = tab;
             address.Text = tab.Path;
             search.Text = tab.SearchText;
             UpdateSortHeaders();
@@ -781,7 +764,10 @@ namespace ProjectTabs
         {
             var button = new Button { Content = new TextBlock { Text = caption, TextTrimming = TextTrimming.CharacterEllipsis },
                 ToolTip = path, MaxWidth = 195, MinHeight = 26, Padding = new Thickness(7, 2, 7, 2) };
-            button.Click += (s, e) => Navigate(path);
+            button.Click += (s, e) => {
+                if (button == breadcrumbs.Children[breadcrumbs.Children.Count - 1]) EditAddress();
+                else Navigate(path);
+            };
             breadcrumbs.Children.Add(button);
         }
 
@@ -800,6 +786,7 @@ namespace ProjectTabs
 
         private void Load(string path, bool record, int? historyIndex)
         {
+            if (activePane != null) { LoadPane(activePane, path, record, historyIndex); return; }
             if (pending != null) pending.Cancel();
             var request = new CancellationTokenSource();
             var token = request.Token;
@@ -937,13 +924,11 @@ namespace ProjectTabs
             back.IsEnabled = current.HistoryIndex > 0;
             forward.IsEnabled = current.HistoryIndex + 1 < current.History.Count;
             up.IsEnabled = Directory.GetParent(current.Path) != null;
-            refresh.IsEnabled = pending == null;
+            refresh.IsEnabled = !IsLoading;
             copy.IsEnabled = cut.IsEnabled = delete.IsEnabled = selected > 0;
-            paste.IsEnabled = newFolder.IsEnabled = bookmark.IsEnabled = listing != null;
-            addToBar.IsEnabled = listing != null;
+            paste.IsEnabled = newFolder.IsEnabled = listing != null;
             rename.IsEnabled = selected == 1;
             UpdateProjectAttach(selected);
-            UpdateBookmarkIcon();
         }
 
         private void UpdateProjectAttach(int selected)
@@ -982,8 +967,9 @@ namespace ProjectTabs
         {
             if (searchWindow == null)
             {
+                var project = Program.Projects.Find(CurrentWorkspaceId);
                 searchWindow = new FileSearchWindow(View, current.Path, tabs.Select(tab => tab.Path).ToArray(),
-                    bookmarks.ToArray(), AddTab, PutPathsOnClipboard, paths => DeletePaths(paths, false));
+                    project == null ? new string[0] : project.Roots.ToArray(), AddTab, PutPathsOnClipboard, paths => DeletePaths(paths, false));
                 searchWindow.View.Closed += (s, e) => searchWindow = null;
                 searchWindow.View.Show();
                 return;
@@ -1182,83 +1168,10 @@ namespace ProjectTabs
             return dialog.ShowDialog() == true ? field.Text : null;
         }
 
-        private void RefreshBookmarks()
-        {
-            var places = bookmarks.Select(path => new Place(FolderName(path), path)).ToList();
-            bookmarkStrip.Children.Clear();
-            foreach (var place in places)
-            {
-                var caption = new DockPanel();
-                caption.Children.Add(new ShellIcon { ItemPath = place.Path, Margin = new Thickness(0, 0, 6, 0) });
-                caption.Children.Add(new TextBlock { Text = place.Label, TextTrimming = TextTrimming.CharacterEllipsis });
-                var button = new Button { Content = caption,
-                    ToolTip = place.Path, MaxWidth = 195, MinHeight = 27, Padding = new Thickness(10, 3, 10, 3),
-                    Margin = new Thickness(3, 0, 0, 0) };
-                button.SetResourceReference(Control.BackgroundProperty, "Selected");
-                button.SetResourceReference(Control.ForegroundProperty, "SelectionText");
-                button.Click += (s, e) => { if (preferences.BookmarkNewTab) AddTab(place.Path); else OpenPlace(place); };
-                var menu = WindowsAppearance.CreateContextMenu();
-                AddMenu(menu, "在新标签打开", () => AddTab(place.Path));
-                AddMenu(menu, "移除书签", () => RemoveBookmark(place.Path));
-                button.ContextMenu = menu;
-                bookmarkStrip.Children.Add(button);
-            }
-            Find<TextBlock>("BookmarkHint").Visibility = places.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-            UpdateBookmarkIcon();
-        }
-
         private void SelectCurrentPlace()
         {
             quickList.SelectedItem = current == null ? null : quickList.Items.OfType<Place>().FirstOrDefault(place =>
                 string.Equals(place.Path, current.Path, StringComparison.OrdinalIgnoreCase));
-        }
-
-        private void UpdateBookmarkIcon()
-        {
-            var icon = (TextBlock)bookmark.Content;
-            var isSaved = current != null && bookmarks.Contains(current.Path, StringComparer.OrdinalIgnoreCase);
-            icon.Text = isSaved ? "\uE735" : "\uE734";
-        }
-
-        private void AddBookmark()
-        {
-            if (listing == null) return;
-            AddBookmarkPaths(new[] { current.Path });
-        }
-
-        private void AddBookmarkPaths(IEnumerable<string> paths)
-        {
-            var additions = DistinctPaths(paths).Except(bookmarks, StringComparer.OrdinalIgnoreCase).ToList();
-            if (additions.Count == 0)
-            {
-                status.Text = "该文件夹已收藏。";
-                return;
-            }
-            bookmarks.AddRange(additions);
-            SyncBookmarks();
-            status.Text = additions.Count == 1 ? "已收藏  ·  " + additions[0] : "已收藏 " + additions.Count + " 个文件夹";
-        }
-
-        private void RemoveBookmark(string path)
-        {
-            if (!bookmarks.Remove(path)) return;
-            SyncBookmarks();
-        }
-
-        private void SyncBookmarks()
-        {
-            foreach (var manager in Application.Current.Windows.Cast<Window>().Select(w => w.Tag).OfType<MainWindow>())
-            {
-                if (manager != this)
-                {
-                    manager.bookmarks.Clear();
-                    manager.bookmarks.AddRange(bookmarks);
-                }
-                manager.RefreshBookmarks();
-            }
-            var global = Program.Session.Load();
-            global.Bookmarks = bookmarks.ToList();
-            Program.Session.Save(global);
         }
 
         private void Save()
@@ -1269,7 +1182,7 @@ namespace ProjectTabs
                 return;
             }
             store.Save(new SessionData { Paths = tabs.Select(tab => tab.Path).ToList(),
-                SelectedIndex = tabs.IndexOf(current), Bookmarks = bookmarks.ToList(), Preferences = preferences });
+                SelectedIndex = tabs.IndexOf(singleTab), Bookmarks = bookmarks.ToList(), Preferences = preferences });
         }
 
         private void OnShortcut(object sender, KeyEventArgs e)
@@ -1288,7 +1201,6 @@ namespace ProjectTabs
                 {
                     case Key.L: action = EditAddress; break;
                     case Key.F: action = () => { search.Focus(); search.SelectAll(); }; break;
-                    case Key.D: action = AddBookmark; break;
                     case Key.C: if (files.IsKeyboardFocusWithin) action = () => PutOnClipboard(false); break;
                     case Key.X: if (files.IsKeyboardFocusWithin) action = () => PutOnClipboard(true); break;
                     case Key.V: if (!(e.OriginalSource is TextBox)) action = Paste; break;
@@ -1315,7 +1227,7 @@ namespace ProjectTabs
         private void Do(Action action)
         {
             try { action(); }
-            catch (Exception error) { MessageBox.Show(View, error.Message, "无法完成操作", MessageBoxButton.OK, MessageBoxImage.Warning); }
+            catch (Exception error) { if (Environment.GetCommandLineArgs().Contains("--self-test")) throw; MessageBox.Show(View, error.Message, "无法完成操作", MessageBoxButton.OK, MessageBoxImage.Warning); }
         }
 
         internal void OpenTestFolders(string[] paths)
@@ -1327,6 +1239,5 @@ namespace ProjectTabs
 
         internal void CloseOtherForTest() { CloseTab(tabs.Last()); }
         internal void SelectTestTab(int index) { Select(tabs[index]); }
-        internal void AddTestBookmark() { AddBookmark(); }
     }
 }

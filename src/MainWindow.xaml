@@ -147,7 +147,7 @@
                     ResizeDirection="Columns" ShowsPreview="True" AutomationProperties.Name="调整导航栏宽度"/>
   <Grid Grid.Column="2" x:Name="BrowserPage">
     <Grid.RowDefinitions>
-      <RowDefinition Height="48"/><RowDefinition Height="37"/><RowDefinition Height="45"/>
+      <RowDefinition Height="48"/><RowDefinition Height="45"/>
       <RowDefinition Height="48"/><RowDefinition Height="*"/><RowDefinition Height="29"/>
     </Grid.RowDefinitions>
 
@@ -161,28 +161,13 @@
       <StackPanel Grid.Column="1" Orientation="Horizontal"><Button x:Name="NewTabButton" Margin="6,7,11,7" Width="37" Background="{DynamicResource Selected}"
               Foreground="{DynamicResource SelectionText}" ToolTip="新建标签（Ctrl+T）" AutomationProperties.Name="新建标签">
         <TextBlock Style="{StaticResource Glyph}" Text="&#xE710;"/>
-      </Button><Button x:Name="SaveProjectButton" Content="存为项目" ToolTip="Ctrl+Shift+S" Margin="0,7,4,7"/><Button x:Name="ProjectButton" Content="更多 ▾" Margin="0,7,6,7" Padding="12,0"/><Button x:Name="SettingsButton" Content="设置" Margin="0,7,10,7" Padding="12,0"/></StackPanel>
+      </Button><Button x:Name="SingleMode" Content="单窗口" Margin="0,7,1,7" Padding="9,0"/>
+      <Button x:Name="SplitMode" Content="多窗口" ToolTip="平铺当前项目的全部关联文件夹" Margin="0,7,10,7" Padding="9,0"/>
+      <Button x:Name="SaveProjectButton" Content="存为项目" ToolTip="Ctrl+Shift+S" Margin="0,7,4,7"/><Button x:Name="ProjectButton" Content="更多 ▾" Margin="0,7,6,7" Padding="12,0"/><Button x:Name="SettingsButton" Content="设置" Margin="0,7,10,7" Padding="12,0"/></StackPanel>
       </Grid>
     </DockPanel>
 
-    <Border x:Name="BookmarkBar" Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}"
-            BorderThickness="0,0,0,1" AllowDrop="True" Padding="10,0">
-      <DockPanel>
-        <Button x:Name="AddToBarButton" DockPanel.Dock="Left" Style="{StaticResource NavButton}" MinHeight="27"
-                ToolTip="收藏当前目录（Ctrl+D）" AutomationProperties.Name="收藏当前目录到快捷栏" Foreground="{DynamicResource Accent}">
-          <TextBlock Style="{StaticResource Glyph}" Text="&#xE734;"/>
-        </Button>
-        <Grid>
-          <TextBlock x:Name="BookmarkHint" Text="将文件夹拖到这里，或点左侧星标收藏当前目录" Foreground="{DynamicResource Muted}"
-                     Margin="8,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
-          <ScrollViewer x:Name="BookmarkScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
-            <StackPanel x:Name="BookmarkStrip" Orientation="Horizontal" VerticalAlignment="Center"/>
-          </ScrollViewer>
-        </Grid>
-      </DockPanel>
-    </Border>
-
-    <Border Grid.Row="2" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+    <Border Grid.Row="1" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
       <Grid Margin="10,0,12,0">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="0.48*" MinWidth="105" MaxWidth="220"/></Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" Margin="0,0,8,0" VerticalAlignment="Center">
@@ -199,18 +184,10 @@
             <TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;"/>
           </Button>
         </StackPanel>
-        <Border Grid.Column="1" Margin="0,7,8,7" CornerRadius="6" BorderThickness="1"
+        <Border x:Name="AddressBar" Focusable="True" KeyboardNavigation.IsTabStop="False" Grid.Column="1" Margin="0,7,8,7" CornerRadius="6" BorderThickness="1"
                 Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}">
           <DockPanel LastChildFill="True">
             <local:ShellIcon x:Name="AddressIcon" DockPanel.Dock="Left" Margin="10,0,0,0"/>
-            <Button x:Name="BookmarkButton" DockPanel.Dock="Right" Style="{StaticResource NavButton}"
-                    Margin="2,1,2,1" MinHeight="28" ToolTip="收藏当前目录（Ctrl+D）" AutomationProperties.Name="收藏当前目录">
-              <TextBlock Style="{StaticResource Glyph}" Text="&#xE734;"/>
-            </Button>
-            <Button x:Name="EditAddressButton" DockPanel.Dock="Right" Style="{StaticResource NavButton}" MinHeight="26"
-                    ToolTip="编辑目录地址（Ctrl+L）" AutomationProperties.Name="编辑目录地址">
-              <TextBlock Style="{StaticResource Glyph}" Text="&#xE70F;" FontSize="13"/>
-            </Button>
             <Grid>
               <ScrollViewer x:Name="AddressScroll" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled" Focusable="False">
                 <StackPanel x:Name="Breadcrumbs" Orientation="Horizontal" VerticalAlignment="Center"/>
@@ -245,7 +222,7 @@
       </Grid>
     </Border>
 
-    <Border x:Name="CommandBar" Grid.Row="3" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,4">
+    <Border x:Name="CommandBar" Grid.Row="2" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="12,4">
       <StackPanel x:Name="Commands" Orientation="Horizontal" VerticalAlignment="Center">
         <Button x:Name="NewFolderButton" Style="{StaticResource CommandButton}" Background="{DynamicResource Selected}" Foreground="{DynamicResource SelectionText}">
           <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE8F4;" Margin="0,0,6,0"/><TextBlock Text="新建文件夹"/></StackPanel>
@@ -277,7 +254,10 @@
       </StackPanel>
     </Border>
 
-      <Grid x:Name="FolderHost" Grid.Row="4" Background="{DynamicResource Surface}">
+      <ScrollViewer x:Name="SplitScroll" Grid.Row="3" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Background="{DynamicResource Panel}">
+      <Canvas x:Name="SplitCanvas"/>
+    </ScrollViewer>
+    <Grid x:Name="FolderHost" Grid.Row="3" Background="{DynamicResource Surface}">
         <ListView x:Name="FileList" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" BorderThickness="0" SelectionMode="Extended"
                   ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
                   VirtualizingPanel.VirtualizationMode="Recycling" AutomationProperties.Name="文件与文件夹">
@@ -303,7 +283,7 @@
         <TextBlock x:Name="EmptyText" TextWrapping="Wrap" Visibility="Collapsed" Foreground="{DynamicResource Muted}" FontSize="15"
                    IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Center"/>
       </Grid>
-    <Border Grid.Row="5" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
+    <Border Grid.Row="4" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
       <TextBlock x:Name="Status" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
     </Border>
   </Grid>

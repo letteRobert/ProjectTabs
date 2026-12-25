@@ -109,7 +109,7 @@ namespace ProjectTabs
 
         private Button ProjectFolderButton(Workspace project, string path)
         {
-            var folder = FileButton(path, () => OpenExternalFolder(path));
+            var folder = FileButton(path, () => OpenMember(path));
             members.Add(folder);
             var menu = WindowsAppearance.CreateContextMenu();
             folder.ContextMenu = menu;

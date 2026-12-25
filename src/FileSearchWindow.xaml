@@ -111,7 +111,7 @@
             </ComboBox.Template>
             <ComboBoxItem Content="当前文件夹"/>
             <ComboBoxItem Content="已打开的标签"/>
-            <ComboBoxItem Content="项目书签"/>
+            <ComboBoxItem Content="项目关联文件夹"/>
             <ComboBoxItem Content="全盘搜索" ToolTip="搜索 C 盘及其他已就绪的本地磁盘"/>
           </ComboBox>
           <TextBox x:Name="Location" IsReadOnly="True" AutomationProperties.Name="搜索位置"/>

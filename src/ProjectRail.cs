@@ -153,6 +153,7 @@ namespace ProjectTabs
                 ? VisibleProjects("").Take(2).Count() == 2
                 : currentProject != null && currentProject.Roots.Count >= 2;
             HighlightFolders();
+            SyncPanes(currentProject);
         }
 
         private void SortRail()
